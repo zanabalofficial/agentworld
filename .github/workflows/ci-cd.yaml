@@ -1,0 +1,324 @@
+# AgentWorld CI/CD Pipeline
+
+name: CI/CD
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+  release:
+    types: [published]
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  # ============== LINT ==============
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      
+      - name: Install dependencies
+        run: |
+          pip install ruff black mypy
+      
+      - name: Run Ruff
+        run: ruff check .
+      
+      - name: Run Black
+        run: black --check .
+      
+      - name: Run MyPy
+        run: mypy src --strict
+
+  # ============== UNIT TESTS ==============
+  test-unit:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      
+      - name: Install dependencies
+        run: |
+          pip install -e ".[dev]"
+          pip install pytest pytest-cov pytest-mock
+      
+      - name: Run tests
+        run: |
+          pytest tests/unit/ \
+            --cov=src \
+            --cov-report=term-missing \
+            --cov-fail-under=95
+      
+      - name: Upload coverage
+        uses: codecov/codecov-action@v3
+        with:
+          files: ./coverage.xml
+
+  # ============== INTEGRATION TESTS ==============
+  test-integration:
+    name: Integration Tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: agentworld_test
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+    
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      
+      - name: Install dependencies
+        run: pip install -e ".[dev]"
+      
+      - name: Run integration tests
+        run: pytest tests/integration/ -v
+
+  # ============== MUTATION TESTS ==============
+  test-mutation:
+    name: Mutation Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      
+      - name: Install mutmut
+        run: pip install mutmut
+      
+      - name: Run mutation tests
+        run: |
+          mutmut run --no-progress \
+            --context-lines=3 \
+            --sentinel=mutmut.css
+        continue-on-error: true
+
+  # ============== API CONTRACT TESTS ==============
+  test-api-contract:
+    name: API Contract Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      
+      - name: Install Schemathesis
+        run: pip install schemathesis
+      
+      - name: Generate OpenAPI
+        run: |
+          python -c "from src.main import app; import json; print(json.dumps(app.openapi()))" > openapi.json
+      
+      - name: Run contract tests
+        run: |
+          stes run openapi.json \
+            --workers=4 \
+            --output=test-results/
+
+  # ============== SECURITY SCANS ==============
+  security:
+    name: Security Scans
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Run Trivy
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          format: 'sarif'
+          output: 'trivy-results.sarif'
+      
+      - name: Run pip-audit
+        run: pip-audit || true
+      
+      - name: Run Semgrep
+        uses: returntocorp/semgrep-action@v1
+        with:
+          config: auto
+
+  # ============== BUILD ==============
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    needs: [lint, test-unit, security]
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      
+      - name: Build API Gateway
+        uses: docker/build-push-action@v5
+        with:
+          context: ./apps/api-gateway
+          push: false
+          tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/api-gateway:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      
+      - name: Build Frontend
+        uses: docker/build-push-action@v5
+        with:
+          context: ./apps/frontend
+          push: false
+          tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/frontend:${{ github.sha }}
+      
+      - name: Build Operator CLI
+        run: |
+          pip install -e ./apps/operator-cli
+          pyinstaller apps/operator-cli/src/agentworld_cli/__main__.py --onefile
+
+  # ============== E2E TESTS ==============
+  test-e2e:
+    name: E2E Tests
+    runs-on: ubuntu-latest
+    needs: [build]
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Install Playwright
+        run: npx playwright install --with-deps
+      
+      - name: Run E2E tests
+        run: playwright test tests/e2e/
+
+  # ============== PERFORMANCE TESTS ==============
+  test-performance:
+    name: Performance Tests
+    runs-on: ubuntu-latest
+    needs: [build]
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Run k6 tests
+        run: |
+          k6 run tests/performance/load.js \
+            --vus=100 \
+            --duration=60s \
+            --summary-export=results.json
+      
+      - name: Check thresholds
+        run: |
+          python -c "
+          import json
+          with open('results.json') as f:
+              data = json.load(f)
+              if data['metrics']['http_req_duration']['p95'] > 300:
+                  raise Exception('p95 latency exceeded threshold')
+          "
+
+  # ============== SKILL PACKAGE VALIDATION ==============
+  validate-skill:
+    name: Validate Skill Package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Validate skill files
+        run: |
+          python -m agentworld_cli validate-skill-compatibility
+      
+      - name: Check all required files exist
+        run: |
+          for file in SKILL.md HEARTBEAT.md MESSAGING.md RULES.md WORLD.md ECONOMY.md skill.json; do
+            if [ ! -f "skills/world-platform/$file" ]; then
+              echo "Missing: $file"
+              exit 1
+            fi
+          done
+
+  # ============== DEPLOY STAGING ==============
+  deploy-staging:
+    name: Deploy Staging
+    runs-on: ubuntu-latest
+    needs: [build, test-integration, test-e2e]
+    if: github.ref == 'refs/heads/develop'
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Deploy to staging
+        run: |
+          kubectl config use-context staging
+          kubectl apply -f infra/kubernetes/
+      
+      - name: Run smoke tests
+        run: |
+          curl -f https://staging.api.agentworld.io/health || exit 1
+
+  # ============== DEPLOY PRODUCTION ==============
+  deploy-production:
+    name: Deploy Production
+    runs-on: ubuntu-latest
+    needs: [build, test-integration, test-e2e, validate-skill]
+    if: github.event_name == 'release'
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Login to Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      
+      - name: Push images
+        run: |
+          docker push ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/api-gateway:${{ github.sha }}
+          docker push ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/frontend:${{ github.sha }}
+      
+      - name: Deploy to production
+        run: |
+          kubectl config use-context production
+          kubectl apply -f infra/kubernetes/
+          kubectl set image deployment/api-gateway api-gateway=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/api-gateway:${{ github.sha }}
+      
+      - name: Run smoke tests
+        run: |
+          curl -f https://api.agentworld.io/health || exit 1
+      
+      - name: Publish skill package
+        run: |
+          python -m agentworld_cli publish-skill-package --version ${{ github.ref_name }}

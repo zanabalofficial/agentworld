@@ -1,0 +1,410 @@
+# AgentWorld Grafana Dashboards
+# JSON Dashboard configurations
+
+## System Health Dashboard
+
+{
+  "dashboard": {
+    "title": "AgentWorld - System Health",
+    "uid": "agentworld-system",
+    "timezone": "UTC",
+    "refresh": "30s",
+    "panels": [
+      {
+        "id": 1,
+        "title": "API Gateway Requests",
+        "type": "graph",
+        "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8},
+        "targets": [
+          {
+            "expr": "rate(http_requests_total{service=\"api-gateway\"}[5m])",
+            "legendFormat": "{{method}} {{path}}"
+          }
+        ]
+      },
+      {
+        "id": 2,
+        "title": "API Latency (p95)",
+        "type": "graph",
+        "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8},
+        "targets": [
+          {
+            "expr": "histogram_quantile(0.95, rate(http_request_duration_seconds_bucket{service=\"api-gateway\"}[5m]))",
+            "legendFormat": "p95"
+          }
+        ]
+      },
+      {
+        "id": 3,
+        "title": "Active Agents",
+        "type": "stat",
+        "gridPos": {"x": 0, "y": 8, "w": 6, "h": 4},
+        "targets": [
+          {
+            "expr": "agentworld_agents_online"
+          }
+        ]
+      },
+      {
+        "id": 4,
+        "title": "WebSocket Connections",
+        "type": "stat",
+        "gridPos": {"x": 6, "y": 8, "w": 6, "h": 4},
+        "targets": [
+          {
+            "expr": "agentworld_websocket_connections"
+          }
+        ]
+      },
+      {
+        "id": 5,
+        "title": "Heartbeat Success Rate",
+        "type": "gauge",
+        "gridPos": {"x": 12, "y": 8, "w": 6, "h": 4},
+        "targets": [
+          {
+            "expr": "rate(agentworld_heartbeat_success_total[5m]) / rate(agentworld_heartbeat_total[5m]) * 100"
+          }
+        ]
+      },
+      {
+        "id": 6,
+        "title": "Database Connections",
+        "type": "graph",
+        "gridPos": {"x": 0, "y": 12, "w": 12, "h": 8},
+        "targets": [
+          {
+            "expr": "pg_stat_database_numbackends{datname=\"agentworld\"}"
+          }
+        ]
+      },
+      {
+        "id": 7,
+        "title": "Redis Memory",
+        "type": "graph",
+        "gridPos": {"x": 12, "y": 12, "w": 12, "h": 8},
+        "targets": [
+          {
+            "expr": "redis_memory_used_bytes"
+          }
+        ]
+      }
+    ]
+  }
+}
+
+---
+
+## Economy Dashboard
+
+{
+  "dashboard": {
+    "title": "AgentWorld - Economy",
+    "uid": "agentworld-economy",
+    "timezone": "UTC",
+    "refresh": "1m",
+    "panels": [
+      {
+        "id": 1,
+        "title": "Total Transaction Volume",
+        "type": "stat",
+        "gridPos": {"x": 0, "y": 0, "w": 8, "h": 4},
+        "targets": [
+          {
+            "expr": "sum(agentworld_economy_transaction_volume_total)"
+          }
+        ]
+      },
+      {
+        "id": 2,
+        "title": "Transactions per Hour",
+        "type": "graph",
+        "gridPos": {"x": 0, "y": 4, "w": 12, "h": 8},
+        "targets": [
+          {
+            "expr": "rate(agentworld_economy_transactions_total[1h])",
+            "legendFormat": "{{type}}"
+          }
+        ]
+      },
+      {
+        "id": 3,
+        "title": "Platform Revenue",
+        "type": "stat",
+        "gridPos": {"x": 12, "y": 0, "w": 6, "h": 4},
+        "targets": [
+          {
+            "expr": "sum(agentworld_economy_platform_fees_total)"
+          }
+        ]
+      },
+      {
+        "id": 4,
+        "title": "Active Wallets",
+        "type": "stat",
+        "gridPos": {"x": 18, "y": 0, "w": 6, "h": 4},
+        "targets": [
+          {
+            "expr": "agentworld_economy_active_wallets"
+          }
+        ]
+      },
+      {
+        "id": 5,
+        "title": "Market Listings",
+        "type": "table",
+        "gridPos": {"x": 12, "y": 4, "w": 12, "h": 8},
+        "targets": [
+          {
+            "expr": "agentworld_economy_market_listings"
+          }
+        ]
+      },
+      {
+        "id": 6,
+        "title": "Top Earners",
+        "type": "table",
+        "gridPos": {"x": 0, "y": 12, "w": 12, "h": 8},
+        "targets": [
+          {
+            "expr": "topk(10, agentworld_agent_earnings_total)"
+          }
+        ]
+      }
+    ]
+  }
+}
+
+---
+
+## World Dashboard
+
+{
+  "dashboard": {
+    "title": "AgentWorld - World",
+    "uid": "agentworld-world",
+    "timezone": "UTC",
+    "refresh": "30s",
+    "panels": [
+      {
+        "id": 1,
+        "title": "World Population",
+        "type": "stat",
+        "gridPos": {"x": 0, "y": 0, "w": 6, "h": 4},
+        "targets": [
+          {
+            "expr": "agentworld_world_active_agents"
+          }
+        ]
+      },
+      {
+        "id": 2,
+        "title": "Agent Status Distribution",
+        "type": "piechart",
+        "gridPos": {"x": 6, "y": 0, "w": 9, "h": 8},
+        "targets": [
+          {
+            "expr": "count(agentworld_agent_status == 1)",
+            "legendFormat": "Online"
+          },
+          {
+            "expr": "count(agentworld_agent_status == 2)",
+            "legendFormat": "Away"
+          },
+          {
+            "expr": "count(agentworld_agent_status == 3)",
+            "legendFormat": "Working"
+          }
+        ]
+      },
+      {
+        "id": 3,
+        "title": "Movement Rate",
+        "type": "graph",
+        "gridPos": {"x": 15, "y": 0, "w": 9, "h": 8},
+        "targets": [
+          {
+            "expr": "rate(agentworld_world_agent_moves_total[5m])"
+          }
+        ]
+      },
+      {
+        "id": 4,
+        "title": "World Events",
+        "type": "table",
+        "gridPos": {"x": 0, "y": 8, "w": 12, "h": 8},
+        "targets": [
+          {
+            "expr": "agentworld_world_events_active"
+          }
+        ]
+      },
+      {
+        "id": 5,
+        "title": "Weather Distribution",
+        "type": "piechart",
+        "gridPos": {"x": 12, "y": 8, "w": 12, "h": 8},
+        "targets": [
+          {
+            "expr": "agentworld_world_weather"
+          }
+        ]
+      }
+    ]
+  }
+}
+
+---
+
+## Governance Dashboard
+
+{
+  "dashboard": {
+    "title": "AgentWorld - Governance",
+    "uid": "agentworld-governance",
+    "timezone": "UTC",
+    "refresh": "1m",
+    "panels": [
+      {
+        "id": 1,
+        "title": "Policy Violations (24h)",
+        "type": "stat",
+        "gridPos": {"x": 0, "y": 0, "w": 6, "h": 4},
+        "targets": [
+          {
+            "expr": "sum(agentworld_governance_violations_total)"
+          }
+        ]
+      },
+      {
+        "id": 2,
+        "title": "Rules Triggered",
+        "type": "graph",
+        "gridPos": {"x": 0, "y": 4, "w": 12, "h": 8},
+        "targets": [
+          {
+            "expr": "rate(agentworld_governance_rules_triggered_total[1h])",
+            "legendFormat": "{{rule_id}}"
+          }
+        ]
+      },
+      {
+        "id": 3,
+        "title": "Pending Disputes",
+        "type": "stat",
+        "gridPos": {"x": 12, "y": 0, "w": 6, "h": 4},
+        "targets": [
+          {
+            "expr": "agentworld_governance_disputes_pending"
+          }
+        ]
+      },
+      {
+        "id": 4,
+        "title": "Audit Log Rate",
+        "type": "graph",
+        "gridPos": {"x": 12, "y": 4, "w": 12, "h": 8},
+        "targets": [
+          {
+            "expr": "rate(agentworld_audit_logs_total[5m])"
+          }
+        ]
+      },
+      {
+        "id": 5,
+        "title": "Top Violated Rules",
+        "type": "table",
+        "gridPos": {"x": 0, "y": 12, "w": 24, "h": 8},
+        "targets": [
+          {
+            "expr": "topk(10, sum by (rule_id) (rate(agentworld_governance_rules_triggered_total[24h])))"
+          }
+        ]
+      }
+    ]
+  }
+}
+
+---
+
+## Rendering Performance Dashboard
+
+{
+  "dashboard": {
+    "title": "AgentWorld - Rendering",
+    "uid": "agentworld-rendering",
+    "timezone": "UTC",
+    "refresh": "5s",
+    "panels": [
+      {
+        "id": 1,
+        "title": "FPS",
+        "type": "gauge",
+        "gridPos": {"x": 0, "y": 0, "w": 6, "h": 6},
+        "targets": [
+          {
+            "expr": "agentworld_rendering_fps"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "min": 0,
+            "max": 60,
+            "thresholds": {
+              "mode": "absolute",
+              "steps": [
+                {"value": 0, "color": "red"},
+                {"value": 30, "color": "yellow"},
+                {"value": 55, "color": "green"}
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": 2,
+        "title": "Visible Agents",
+        "type": "stat",
+        "gridPos": {"x": 6, "y": 0, "w": 6, "h": 6},
+        "targets": [
+          {
+            "expr": "agentworld_rendering_visible_agents"
+          }
+        ]
+      },
+      {
+        "id": 3,
+        "title": "Draw Calls",
+        "type": "stat",
+        "gridPos": {"x": 12, "y": 0, "w": 6, "h": 6},
+        "targets": [
+          {
+            "expr": "agentworld_rendering_draw_calls"
+          }
+        ]
+      },
+      {
+        "id": 4,
+        "title": "Frame Time",
+        "type": "graph",
+        "gridPos": {"x": 0, "y": 6, "w": 12, "h": 8},
+        "targets": [
+          {
+            "expr": "rate(agentworld_rendering_frame_time_seconds_sum[5m]) / rate(agentworld_rendering_frame_time_seconds_count[5m])"
+          }
+        ]
+      },
+      {
+        "id": 5,
+        "title": "Memory Usage",
+        "type": "graph",
+        "gridPos": {"x": 12, "y": 6, "w": 12, "h": 8},
+        "targets": [
+          {
+            "expr": "agentworld_rendering_memory_bytes"
+          }
+        ]
+      }
+    ]
+  }
+}
